@@ -3761,12 +3761,25 @@ body .settings-tabs .settings-tab[aria-selected="true"] {
 }
 
 body .auth-screen,
-body .panel-scrim,
 body .nico-overlay,
 body .palette-overlay {
   background: var(--nico-liquid-canvas) !important;
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
+}
+
+body .panel-scrim[data-panel-scrim="settingsPanel"] {
+  background: rgba(12, 15, 20, 0.14) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+@media (max-width: 768px) {
+  body .panel-scrim[data-panel-scrim="settingsPanel"] {
+    background: rgba(12, 15, 20, 0.18) !important;
+    -webkit-backdrop-filter: blur(8px) !important;
+    backdrop-filter: blur(8px) !important;
+  }
 }
 
 @media (max-width: 768px), (max-height: 500px) {

@@ -1426,12 +1426,69 @@ function stopSpeech() {
   isSpeaking = false;
 }
 
+let generationStatus = { kind: "chat", detail: "", startedAt: 0 };
+let generationStatusTimer = null;
+
+function generationStatusText() {
+  const elapsedSeconds = generationStatus.startedAt
+    ? Math.floor((Date.now() - generationStatus.startedAt) / 1000)
+    : 0;
+  const detail = generationStatus.detail;
+
+  if (generationStatus.kind === "image") {
+    if (elapsedSeconds >= 45) return "Still rendering your image...";
+    if (elapsedSeconds >= 15) return "Finishing the image...";
+    if (elapsedSeconds >= 5) return "Composing the image...";
+    return "Generating image...";
+  }
+  if (generationStatus.kind === "document") {
+    const name = detail === "docx" ? "Word document" : "PDF";
+    if (elapsedSeconds >= 35) return `Finishing the ${name}...`;
+    if (elapsedSeconds >= 10) return `Formatting the ${name}...`;
+    return `Writing ${name}...`;
+  }
+  if (generationStatus.kind === "attachment") {
+    const name = detail || "attachment";
+    if (elapsedSeconds >= 12) return `Reviewing the ${name}...`;
+    return `Analyzing the ${name}...`;
+  }
+  if (elapsedSeconds >= 45) return "Still working through the request...";
+  if (elapsedSeconds >= 15) return "Working through the details...";
+  if (elapsedSeconds >= 4) return "Reviewing the conversation...";
+  return "Preparing a response...";
+}
+
 function getAssistantThinkingLabel() {
-  if (settings.personality === "mica") return "Mica is thinking...";
-  if (settings.personality === "brainrot") return "Brainrot is compiling...";
-  if (settings.personality === "developer")
-    return "Developer mode is active...";
-  return "Nico is thinking...";
+  return generationStatusText();
+}
+
+function refreshGenerationStatus() {
+  const indicator = document.getElementById("typingIndicator");
+  if (!indicator || indicator.getAttribute("aria-hidden") === "true") return;
+  indicator.textContent = generationStatusText();
+  indicator.dataset.generationKind = generationStatus.kind;
+}
+
+function beginGenerationStatus(kind = "chat", detail = "") {
+  generationStatus = { kind, detail, startedAt: Date.now() };
+  if (generationStatusTimer) clearInterval(generationStatusTimer);
+  generationStatusTimer = setInterval(refreshGenerationStatus, 1000);
+  refreshGenerationStatus();
+}
+
+function endGenerationStatus() {
+  if (generationStatusTimer) clearInterval(generationStatusTimer);
+  generationStatusTimer = null;
+  generationStatus = { kind: "chat", detail: "", startedAt: 0 };
+}
+
+function attachmentGenerationDetail(attachments = []) {
+  const first = attachments[0] || {};
+  if (String(first.mime_type || "").startsWith("image/")) return "image";
+  const name = String(first.name || "");
+  if (/\.pdf$/i.test(name)) return "PDF";
+  if (/\.docx?$/i.test(name)) return "document";
+  return name ? "file" : "attachment";
 }
 
 function ensureTypingIndicator() {
@@ -1440,10 +1497,11 @@ function ensureTypingIndicator() {
     indicator = document.createElement("div");
     indicator.id = "typingIndicator";
     indicator.className = "message assistant thinking-indicator";
-    indicator.innerText = getAssistantThinkingLabel();
+    indicator.textContent = getAssistantThinkingLabel();
     chatBox.appendChild(indicator);
   }
-  indicator.innerText = getAssistantThinkingLabel();
+  indicator.textContent = getAssistantThinkingLabel();
+  indicator.dataset.generationKind = generationStatus.kind;
   // The bubble may only ever show during a live send (setResponsePhase
   // "thinking"). History renders, refreshes and chat switches keep it hidden.
   setThinkingIndicator(indicator, false);
@@ -1451,7 +1509,8 @@ function ensureTypingIndicator() {
 
 function setThinkingIndicator(indicator, visible) {
   if (!indicator) return;
-  indicator.innerText = getAssistantThinkingLabel();
+  indicator.textContent = getAssistantThinkingLabel();
+  indicator.dataset.generationKind = generationStatus.kind;
   indicator.classList.toggle("is-visible", visible);
   indicator.style.display = visible ? "block" : "none";
   indicator.setAttribute("aria-hidden", String(!visible));
@@ -1459,6 +1518,7 @@ function setThinkingIndicator(indicator, visible) {
 
 function setResponsePhase(indicator, contentDiv, phase) {
   const isThinking = phase === "thinking";
+  if (!isThinking) endGenerationStatus();
   setThinkingIndicator(indicator, isThinking);
   if (contentDiv) {
     contentDiv.style.visibility = isThinking ? "hidden" : "visible";
@@ -1704,6 +1764,67 @@ function createStreamContext() {
   };
 }
 
+function buildClientConversationHistory(excludeMessageId = null) {
+  const turns = Array.from(
+    chatBox.querySelectorAll(".message:not(.thinking-indicator)"),
+  )
+    .filter((message) => message.dataset.msgId !== excludeMessageId)
+    .map((message) => ({
+      role: message.classList.contains("user") ? "user" : "assistant",
+      content: String(
+        message.dataset.contextText ||
+          message.dataset.raw ||
+          message.querySelector(".content")?.innerText ||
+          "",
+      ).trim(),
+      attachments: Array.isArray(message.__nicoAttachments)
+        ? message.__nicoAttachments
+            .filter((attachment) =>
+              /^(image\/(?:jpeg|png|webp|gif)|application\/pdf|application\/vnd\.openxmlformats-officedocument\.wordprocessingml\.document)$/i.test(
+                String(attachment?.mime_type || ""),
+              ),
+            )
+            .map((attachment) => ({
+              name: String(attachment.name || "attachment").slice(0, 180),
+              mime_type: attachment.mime_type,
+              data_url: String(attachment.data_url || ""),
+            }))
+        : [],
+    }))
+    .filter((turn) => turn.content)
+    .slice(-240);
+
+  const retained = [];
+  let remaining = 240000;
+  let remainingAttachmentBytes = 6000000;
+  let retainedImages = 0;
+  for (let index = turns.length - 1; index >= 0 && remaining > 0; index -= 1) {
+    const turn = turns[index];
+    const attachments = [];
+    for (const attachment of turn.attachments) {
+      const dataBytes = attachment.data_url.length;
+      const isImage = attachment.mime_type.startsWith("image/");
+      if (
+        !attachment.data_url.startsWith("data:") ||
+        (isImage && retainedImages >= 3) ||
+        dataBytes > remainingAttachmentBytes
+      ) {
+        continue;
+      }
+      attachments.push(attachment);
+      remainingAttachmentBytes -= dataBytes;
+      retainedImages += Number(isImage);
+    }
+    retained.push({
+      role: turn.role,
+      content: turn.content.slice(-Math.min(turn.content.length, remaining)),
+      attachments,
+    });
+    remaining -= turn.content.length;
+  }
+  return retained.reverse();
+}
+
 function canPersistStreamLocally(context) {
   return Boolean(
     context?.persistLocally &&
@@ -1753,6 +1874,10 @@ async function streamAssistantResponse(
   clientMessageId = null,
 ) {
   const streamContext = createStreamContext();
+  beginGenerationStatus(
+    apiAttachments.length ? "attachment" : "chat",
+    apiAttachments.length ? attachmentGenerationDetail(apiAttachments) : "",
+  );
   ensureTypingIndicator();
   const indicator = document.getElementById("typingIndicator");
   if (indicator) {
@@ -1788,6 +1913,7 @@ async function streamAssistantResponse(
         message: apiMessage,
         conversation_id: streamContext.conversationId,
         attachments: apiAttachments,
+        client_history: buildClientConversationHistory(clientMessageId),
         settings,
         client_message_id: clientMessageId,
       }),
@@ -1909,6 +2035,7 @@ async function retryLastMessage() {
       }
     }
     const retryText =
+      lastUser.dataset?.contextText ||
       lastUser.dataset?.raw ||
       lastUser.querySelector(".content")?.innerText ||
       lastUserText;
@@ -1929,6 +2056,9 @@ async function retryLastMessage() {
 
 function collectImgsFromMessage(msgDiv) {
   if (!msgDiv) return [];
+  if (Array.isArray(msgDiv.__nicoAttachments)) {
+    return msgDiv.__nicoAttachments;
+  }
   return Array.from(msgDiv.querySelectorAll("img.message-image-preview"))
     .map((img) => ({
       name: img.alt || "attached-image.jpg",
@@ -2217,6 +2347,8 @@ function appendMessage(role, text, attachments = [], msgId = null) {
 
   const msgDiv = document.createElement("div");
   msgDiv.className = `message ${role}`;
+  msgDiv.dataset.contextText = String(text || "");
+  msgDiv.__nicoAttachments = Array.isArray(attachments) ? attachments : [];
   if (msgId) msgDiv.dataset.msgId = msgId;
   let footerText = text;
 
@@ -2285,6 +2417,7 @@ function appendMessage(role, text, attachments = [], msgId = null) {
   }
 
   chatBox.scrollTop = chatBox.scrollHeight;
+  return msgDiv;
 }
 
 function clearChatBox() {
@@ -2717,6 +2850,7 @@ async function loadMessages() {
 }
 
 function stopGeneration() {
+  endGenerationStatus();
   if (currentAbortController) {
     currentAbortController.abort();
     currentAbortController = null;
@@ -3868,7 +4002,8 @@ async function exportCurrentDocx(fromChat) {
   }
 }
 
-function showThinking() {
+function showThinking(kind = "chat", detail = "") {
+  beginGenerationStatus(kind, detail);
   ensureTypingIndicator();
   const indicator = document.getElementById("typingIndicator");
   if (indicator) {
@@ -3879,6 +4014,7 @@ function showThinking() {
 }
 
 function hideThinking() {
+  endGenerationStatus();
   const indicator = document.getElementById("typingIndicator");
   if (indicator) {
     setThinkingIndicator(indicator, false);
@@ -3943,7 +4079,7 @@ async function handleGenerateDoc(kind, topic, display) {
     return;
   }
   const title = docTitleFromTopic(topic);
-  showThinking();
+  showThinking("document", kind);
   try {
     const res = await apiFetch(`${apiBaseUrl}/export/generate`, {
       allowGuest: true,
@@ -4009,6 +4145,14 @@ async function handleGenerateDoc(kind, topic, display) {
 function appendFileCard(captionMarkdown, url, filename, sizeText) {
   const host = document.createElement("div");
   host.className = "message assistant";
+  host.dataset.contextText = captionMarkdown;
+  host.__nicoAttachments = [{
+    name: filename,
+    mime_type: filename.endsWith(".pdf")
+      ? "application/pdf"
+      : "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    data_url: url,
+  }];
   const content = document.createElement("div");
   content.className = "content";
   content.innerHTML = renderMarkdown(captionMarkdown);
@@ -4038,6 +4182,7 @@ function appendFileCard(captionMarkdown, url, filename, sizeText) {
   if (indicator) chatBox.insertBefore(host, indicator);
   else chatBox.appendChild(host);
   chatBox.scrollTop = chatBox.scrollHeight;
+  return host;
 }
 
 async function downloadUrl(url, filename) {
@@ -4061,7 +4206,7 @@ async function handleImagine(prompt, display) {
     );
     return;
   }
-  showThinking();
+  showThinking("image");
   try {
     const res = await apiFetch(`${apiBaseUrl}/imagine`, {
       allowGuest: true,
@@ -4158,12 +4303,13 @@ async function sendMessage() {
 
   stopSpeech();
   const userMsgId = newMessageId();
-  appendMessage(
+  const userMessageElement = appendMessage(
     "user",
     displayMessage,
     attachmentRequest.attachments,
     userMsgId,
   );
+  if (userMessageElement) userMessageElement.dataset.contextText = message;
   if (currentUser) {
     await saveConversationAttachments(attachmentRequest.attachments);
     if (!authClient) {
@@ -4194,6 +4340,12 @@ async function sendMessage() {
   renderAttachments();
 
   const streamContext = createStreamContext();
+  beginGenerationStatus(
+    attachmentRequest.attachments.length ? "attachment" : "chat",
+    attachmentRequest.attachments.length
+      ? attachmentGenerationDetail(attachmentRequest.attachments)
+      : "",
+  );
 
   ensureTypingIndicator();
   const indicator = document.getElementById("typingIndicator");
@@ -4239,6 +4391,7 @@ async function sendMessage() {
         message: message,
         conversation_id: streamContext.conversationId,
         attachments: attachmentRequest.attachments,
+        client_history: buildClientConversationHistory(userMsgId),
         settings,
         client_message_id: userMsgId,
       }),

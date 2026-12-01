@@ -30,12 +30,14 @@
   function storeKey() {
     if (typeof currentUser !== "undefined" && currentUser) {
       if (currentUser.is_guest) {
-        var deviceId = typeof getDeviceId === "function" ? getDeviceId() : "guest";
+        var deviceId =
+          typeof getDeviceId === "function" ? getDeviceId() : "guest";
         return STORE_KEY_BASE + ":guest:" + deviceId;
       }
       return STORE_KEY_BASE + ":user:" + currentUser.id;
     }
-    var fallbackId = typeof getDeviceId === "function" ? getDeviceId() : "guest";
+    var fallbackId =
+      typeof getDeviceId === "function" ? getDeviceId() : "guest";
     return STORE_KEY_BASE + ":guest:" + fallbackId;
   }
 
@@ -53,7 +55,9 @@
       // Discard it once and only load data from an owner-scoped key.
       localStorage.removeItem(STORE_KEY_BASE);
       localStorage.setItem(LEGACY_MIGRATED_FLAG, "1");
-    } catch (error) { /* ignore */ }
+    } catch (error) {
+      /* ignore */
+    }
   }
 
   function load() {
@@ -82,17 +86,26 @@
         localStorage.setItem(storeKey(), JSON.stringify(items));
       } catch (retry) {
         items = items.slice(0, 6);
-        try { localStorage.setItem(storeKey(), JSON.stringify(items)); } catch (e) { /* give up */ }
+        try {
+          localStorage.setItem(storeKey(), JSON.stringify(items));
+        } catch (e) {
+          /* give up */
+        }
       }
     }
   }
 
   function currentConversation() {
     try {
-      if (typeof currentConversationId !== "undefined" && currentConversationId) {
+      if (
+        typeof currentConversationId !== "undefined" &&
+        currentConversationId
+      ) {
         return String(currentConversationId);
       }
-    } catch (error) { /* not loaded */ }
+    } catch (error) {
+      /* not loaded */
+    }
     return "default";
   }
 
@@ -109,7 +122,8 @@
   function hashOf(text) {
     var h = 5381;
     var s = String(text || "");
-    for (var i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0;
+    for (var i = 0; i < s.length; i++)
+      h = ((h << 5) + h + s.charCodeAt(i)) >>> 0;
     return h.toString(36);
   }
 
@@ -117,11 +131,13 @@
     if (typeof createStoredImagePreview !== "function") {
       return Promise.resolve(dataUrl);
     }
-    return createStoredImagePreview(dataUrl).then(function (out) {
-      return out || dataUrl;
-    }).catch(function () {
-      return dataUrl;
-    });
+    return createStoredImagePreview(dataUrl)
+      .then(function (out) {
+        return out || dataUrl;
+      })
+      .catch(function () {
+        return dataUrl;
+      });
   }
 
   /* ---------------------------------------------------------------- capture */
@@ -133,7 +149,8 @@
     // Prefer a short bolded caption (how generated images arrive), else the
     // first line of text.
     var bold = content.querySelector("strong");
-    if (bold && bold.textContent.trim()) return bold.textContent.trim().slice(0, 120);
+    if (bold && bold.textContent.trim())
+      return bold.textContent.trim().slice(0, 120);
     var text = (content.innerText || "").trim().split("\n")[0] || "";
     return text.slice(0, 120);
   }
@@ -144,7 +161,12 @@
     if (src.indexOf("data:image/") !== 0 && src.indexOf("blob:") !== 0) return;
 
     var id = hashOf(src.length + ":" + src.slice(0, 512) + src.slice(-256));
-    if (items.some(function (item) { return item.id === id; })) return;
+    if (
+      items.some(function (item) {
+        return item.id === id;
+      })
+    )
+      return;
 
     var entry = {
       id: id,
@@ -162,29 +184,47 @@
     refreshBadge();
 
     if (src.indexOf("blob:") === 0) {
-      // Blobs die with the page; convert so the gallery keeps the pixels.
+      // blobs die with the page; convert so the gallery keeps the pixels.
       fetch(src)
-        .then(function (r) { return r.blob(); })
+        .then(function (r) {
+          return r.blob();
+        })
         .then(function (blob) {
           return new Promise(function (resolve) {
             var reader = new FileReader();
-            reader.onload = function () { resolve(reader.result); };
+            reader.onload = function () {
+              resolve(reader.result);
+            };
             reader.readAsDataURL(blob);
           });
         })
         .then(function (dataUrl) {
           entry.src = dataUrl;
-          return downscale(dataUrl).then(function (t) { entry.thumb = t; });
+          return downscale(dataUrl).then(function (t) {
+            entry.thumb = t;
+          });
         })
-        .then(function () { save(); if (!viewer.hidden) renderGrid(); })
-        .catch(function () { save(); });
+        .then(function () {
+          save();
+          if (!viewer.hidden) renderGrid();
+        })
+        .catch(function () {
+          save();
+        });
       return;
     }
 
     downscale(src)
-      .then(function (t) { entry.thumb = t || src; })
-      .catch(function () { entry.thumb = src; })
-      .then(function () { save(); if (grid && !grid.hidden) renderGrid(); });
+      .then(function (t) {
+        entry.thumb = t || src;
+      })
+      .catch(function () {
+        entry.thumb = src;
+      })
+      .then(function () {
+        save();
+        if (grid && !grid.hidden) renderGrid();
+      });
   }
 
   /* ------------------------------------------------------------------ grid */
@@ -215,7 +255,8 @@
       card.type = "button";
       card.className = "gallery-item";
       card.dataset.id = item.id;
-      if (item.conversationId === currentConv) card.classList.add("is-this-chat");
+      if (item.conversationId === currentConv)
+        card.classList.add("is-this-chat");
 
       var img = document.createElement("img");
       img.src = item.thumb || item.src;
@@ -226,17 +267,24 @@
       var meta = document.createElement("span");
       meta.className = "gallery-item-meta";
       meta.textContent =
-        (item.conversationId === currentConv ? "This chat" : item.conversationTitle) +
-        " - " + new Date(item.createdAt).toLocaleDateString();
+        (item.conversationId === currentConv
+          ? "This chat"
+          : item.conversationTitle) +
+        " - " +
+        new Date(item.createdAt).toLocaleDateString();
       card.appendChild(meta);
 
-      card.addEventListener("click", function () { openViewer(item.id); });
+      card.addEventListener("click", function () {
+        openViewer(item.id);
+      });
       grid.appendChild(card);
     });
   }
 
   function openViewer(id) {
-    var item = items.filter(function (i) { return i.id === id; })[0];
+    var item = items.filter(function (i) {
+      return i.id === id;
+    })[0];
     if (!item || !viewer) return;
     viewerImg.src = item.src;
     viewerImg.alt = item.caption || "Generated image";
@@ -251,7 +299,9 @@
   /* Move the viewer one item forward (+1) or back (-1), wrapping around. */
   function stepViewer(delta) {
     if (!viewer || viewer.hidden || !items.length) return;
-    var idx = items.findIndex(function (i) { return i.id === viewer.dataset.id; });
+    var idx = items.findIndex(function (i) {
+      return i.id === viewer.dataset.id;
+    });
     if (idx < 0) idx = 0;
     var next = (idx + delta + items.length) % items.length;
     openViewer(items[next].id);
@@ -273,21 +323,35 @@
 
   function downloadCurrent() {
     var id = viewer && viewer.dataset.id;
-    var item = id && items.filter(function (i) { return i.id === id; })[0];
+    var item =
+      id &&
+      items.filter(function (i) {
+        return i.id === id;
+      })[0];
     if (!item) return;
-    var name = (item.caption || "nico-image").replace(/[^\w.-]+/g, "-").slice(0, 60) || "nico-image";
+    var name =
+      (item.caption || "nico-image").replace(/[^\w.-]+/g, "-").slice(0, 60) ||
+      "nico-image";
     if (typeof downloadBlob === "function") {
       fetch(item.src)
-        .then(function (r) { return r.blob(); })
-        .then(function (blob) { downloadBlob(blob, name + ".jpg"); })
-        .catch(function () { /* ignore */ });
+        .then(function (r) {
+          return r.blob();
+        })
+        .then(function (blob) {
+          downloadBlob(blob, name + ".jpg");
+        })
+        .catch(function () {
+          /* ignore */
+        });
     }
   }
 
   function deleteCurrent() {
     var id = viewer && viewer.dataset.id;
     if (!id) return;
-    items = items.filter(function (i) { return i.id !== id; });
+    items = items.filter(function (i) {
+      return i.id !== id;
+    });
     save();
     refreshBadge();
     closeViewer();
@@ -327,23 +391,47 @@
   }
 
   function wire() {
-    document.getElementById("galleryClose").addEventListener("click", closeGallery);
-    document.getElementById("galleryViewerClose").addEventListener("click", closeViewer);
-    document.getElementById("galleryDownload").addEventListener("click", downloadCurrent);
-    document.getElementById("galleryDelete").addEventListener("click", deleteCurrent);
-    document.getElementById("galleryViewerPrev").addEventListener("click", function () { stepViewer(-1); });
-    document.getElementById("galleryViewerNext").addEventListener("click", function () { stepViewer(1); });
+    document
+      .getElementById("galleryClose")
+      .addEventListener("click", closeGallery);
+    document
+      .getElementById("galleryViewerClose")
+      .addEventListener("click", closeViewer);
+    document
+      .getElementById("galleryDownload")
+      .addEventListener("click", downloadCurrent);
+    document
+      .getElementById("galleryDelete")
+      .addEventListener("click", deleteCurrent);
+    document
+      .getElementById("galleryViewerPrev")
+      .addEventListener("click", function () {
+        stepViewer(-1);
+      });
+    document
+      .getElementById("galleryViewerNext")
+      .addEventListener("click", function () {
+        stepViewer(1);
+      });
     viewer.addEventListener("click", function (event) {
       if (event.target === viewer) closeViewer();
     });
 
     document.addEventListener("keydown", function (event) {
       if (event.key === "Escape") {
-        if (!viewer.hidden) { closeViewer(); return; }
+        if (!viewer.hidden) {
+          closeViewer();
+          return;
+        }
         if (panel && panel.classList.contains("is-open")) closeGallery();
       }
-      if (!viewer.hidden && (event.key === "ArrowRight" || event.key === "ArrowLeft")) {
-        var idx = items.findIndex(function (i) { return i.id === viewer.dataset.id; });
+      if (
+        !viewer.hidden &&
+        (event.key === "ArrowRight" || event.key === "ArrowLeft")
+      ) {
+        var idx = items.findIndex(function (i) {
+          return i.id === viewer.dataset.id;
+        });
         if (idx < 0) return;
         var next = event.key === "ArrowRight" ? idx + 1 : idx - 1;
         if (next >= 0 && next < items.length) openViewer(items[next].id);
@@ -359,12 +447,19 @@
     });
     resizer.addEventListener("pointermove", function (event) {
       if (!dragging) return;
-      var width = Math.min(Math.max(window.innerWidth - event.clientX, 380), window.innerWidth * 0.8);
+      var width = Math.min(
+        Math.max(window.innerWidth - event.clientX, 380),
+        window.innerWidth * 0.8,
+      );
       panel.style.width = width + "px";
     });
     resizer.addEventListener("pointerup", function (event) {
       dragging = false;
-      try { resizer.releasePointerCapture(event.pointerId); } catch (error) { /* ignore */ }
+      try {
+        resizer.releasePointerCapture(event.pointerId);
+      } catch (error) {
+        /* ignore */
+      }
     });
 
     var chatBox = document.getElementById("chatBox");
@@ -376,21 +471,30 @@
       });
       observer.observe(chatBox, { childList: true, subtree: true });
       // Catch anything already rendered before this script loaded.
-      Array.prototype.forEach.call(chatBox.querySelectorAll("img.message-image-preview"), function (img) {
-        addImage(img, img.closest(".message"));
-      });
+      Array.prototype.forEach.call(
+        chatBox.querySelectorAll("img.message-image-preview"),
+        function (img) {
+          addImage(img, img.closest(".message"));
+        },
+      );
     }
 
     function handleNode(node) {
       if (!node || node.nodeType !== 1) return;
-      if (node.tagName === "IMG" && node.classList.contains("message-image-preview")) {
+      if (
+        node.tagName === "IMG" &&
+        node.classList.contains("message-image-preview")
+      ) {
         addImage(node, node.closest(".message"));
         return;
       }
       if (!node.querySelectorAll) return;
-      Array.prototype.forEach.call(node.querySelectorAll("img.message-image-preview"), function (img) {
-        addImage(img, img.closest(".message"));
-      });
+      Array.prototype.forEach.call(
+        node.querySelectorAll("img.message-image-preview"),
+        function (img) {
+          addImage(img, img.closest(".message"));
+        },
+      );
     }
   }
 
@@ -432,7 +536,9 @@
   window.NicoGallery = {
     open: openGallery,
     close: closeGallery,
-    list: function () { return items.slice(); },
+    list: function () {
+      return items.slice();
+    },
     refreshBadge: refreshBadge,
     reload: reload,
   };
